@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
-import { RotateCcw, Star, Clock, Trophy, ArrowRight, Lightbulb, Volume2, VolumeX, Zap, Settings, User } from "lucide-react";
+import { RotateCcw, Star, Clock, Trophy, ArrowRight, Lightbulb, Volume2, VolumeX, Zap, Settings, User, Users } from "lucide-react";
 
 // ──────────────────────────────────────────────
 // Sound engine (Web Audio API — zero external files)
@@ -256,7 +256,6 @@ const STAGES = [
   { id: 3, name: "Hard", homes: ["farm", "ocean", "jungle", "arctic", "desert"], perHome: 99, timeLimit: 180, maxHints: 1 },
 ];
 
-// Theme configurations
 const THEMES = {
   sky: {
     bg: "linear-gradient(180deg, #8FD9EE 0%, #BEEAD8 60%, #DFF3C8 100%)",
@@ -364,13 +363,13 @@ export default function AnimalSortingGame() {
   const stage = STAGES[stageIndex];
   const isLastStage = stageIndex === STAGES.length - 1;
 
-  // New Student Name & Leaderboard states
+  // Student Name & Leaderboard states
   const [studentName, setStudentName] = useState(() => localStorage.getItem("asg-student-name") || "");
   const [showNamePrompt, setShowNamePrompt] = useState(!studentName);
   const [tempName, setTempName] = useState("");
   const [leaderboard, setLeaderboard] = useState(() => loadLeaderboard());
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [leaderboardTab, setLeaderboardTab] = useState(1); // active stage tab in leaderboard modal
+  const [leaderboardTab, setLeaderboardTab] = useState(1);
 
   // Difficulty Settings states
   const [showSettings, setShowSettings] = useState(false);
@@ -378,6 +377,14 @@ export default function AnimalSortingGame() {
   const [showHabitatHints, setShowHabitatHints] = useState(false);
   const [customTimeLimits, setCustomTimeLimits] = useState({ 1: 60, 2: 120, 3: 180 });
   const [currentTheme, setCurrentTheme] = useState("sky");
+
+  // Classroom Local Hotseat Multiplayer state
+  const [isHotseatMode, setIsHotseatMode] = useState(false);
+  const [hotseatSessionState, setHotseatSessionState] = useState("setup"); // 'setup' | 'playing' | 'pass_device' | 'summary'
+  const [playerCount, setPlayerCount] = useState(2);
+  const [hotseatPlayers, setHotseatPlayers] = useState([]); // [{ name: "Alex", score: 0, time: 0, completed: false, mistakes: 0 }]
+  const [currentHotseatPlayerIndex, setCurrentHotseatPlayerIndex] = useState(0);
+  const [hotseatSetupNames, setHotseatSetupNames] = useState(["Explorer 1", "Explorer 2", "Explorer 3", "Explorer 4", "Explorer 5", "Explorer 6", "Explorer 7", "Explorer 8"]);
 
   // Game Engine state
   const stageTimeLimit = customTimeLimits[stage.id] ?? stage.timeLimit;
@@ -396,7 +403,7 @@ export default function AnimalSortingGame() {
   const [finishedTime, setFinishedTime] = useState(null);
   const [justBeatBest, setJustBeatBest] = useState(false);
 
-  // New gameplay state
+  // Gameplay configuration states
   const [soundOn, setSoundOn] = useState(true);
   const [learnMode, setLearnMode] = useState(false);
   const [score, setScore] = useState(0);
@@ -406,7 +413,7 @@ export default function AnimalSortingGame() {
   const [hintedBin, setHintedBin] = useState(null);
   const [mistakes, setMistakes] = useState(0);
 
-  // Keyboard navigation active index in dockAnimals
+  // Keyboard navigation focus state
   const [keyboardFocusIndex, setKeyboardFocusIndex] = useState(-1);
 
   const binRefs = useRef({});
@@ -431,6 +438,7 @@ export default function AnimalSortingGame() {
   // Countdown timer
   useEffect(() => {
     if (isComplete || timeUp || learnMode || showNamePrompt || showSettings || showLeaderboard) return;
+    if (isHotseatMode && hotseatSessionState !== "playing") return;
     const t = setInterval(() => {
       setRemaining((r) => {
         if (r <= 1) {
@@ -441,7 +449,7 @@ export default function AnimalSortingGame() {
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [isComplete, timeUp, stageIndex, learnMode, showNamePrompt, showSettings, showLeaderboard]);
+  }, [isComplete, timeUp, stageIndex, learnMode, showNamePrompt, showSettings, showLeaderboard, isHotseatMode, hotseatSessionState]);
 
   // Urgency tick sound
   useEffect(() => {
@@ -457,7 +465,9 @@ export default function AnimalSortingGame() {
       const timeUsed = learnMode ? 0 : stageTimeLimit - remaining;
       setFinishedTime(timeUsed);
       if (soundOn) sfxVictory();
-      if (!learnMode) {
+      
+      // Save best times only in single player mode
+      if (!learnMode && !isHotseatMode) {
         setBestTimes((bt) => {
           const prevBest = bt[stage.id];
           if (prevBest === undefined || timeUsed < prevBest) {
@@ -479,7 +489,6 @@ export default function AnimalSortingGame() {
           date: new Date().toLocaleDateString()
         };
         const updatedLeaderboard = [...loadLeaderboard(), entry];
-        // Sort leaderboard by: stageId, score desc, time asc
         updatedLeaderboard.sort((a, b) => {
           if (a.stageId !== b.stageId) return a.stageId - b.stageId;
           if (b.score !== a.score) return b.score - a.score;
@@ -535,7 +544,6 @@ export default function AnimalSortingGame() {
 
       if (target === animal.home) {
         setPlaced((p) => ({ ...p, [animal.uid]: target }));
-        // Show fun fact instead of plain hint
         setHint(`✅ ${animal.name} → ${HOMES[target].label}! ${animal.fact}`);
         setHintedBin(null);
         if (soundOn) sfxCorrect();
@@ -546,7 +554,6 @@ export default function AnimalSortingGame() {
           spawnConfetti(r.left + r.width / 2, r.top + r.height / 3);
         }
 
-        // Score & streak
         const newStreak = streak + 1;
         const multiplier = newStreak >= 5 ? 3 : newStreak >= 3 ? 2 : 1;
         const points = 10 * multiplier;
@@ -657,6 +664,7 @@ export default function AnimalSortingGame() {
   // Keyboard accessibility handler
   const handleKeyDown = useCallback((e) => {
     if (showNamePrompt || showSettings || showLeaderboard || gameOver || isComplete) return;
+    if (isHotseatMode && hotseatSessionState !== "playing") return;
 
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
@@ -678,7 +686,6 @@ export default function AnimalSortingGame() {
       }
     }
 
-    // Number keys 1-5 to place in bins
     if (["1", "2", "3", "4", "5"].includes(e.key)) {
       const idx = parseInt(e.key, 10) - 1;
       if (idx >= 0 && idx < activeHomes.length) {
@@ -699,9 +706,8 @@ export default function AnimalSortingGame() {
         }
       }
     }
-  }, [dockAnimals, selectedId, order, activeHomes, placeAnimal, keyboardFocusIndex, showNamePrompt, showSettings, showLeaderboard, gameOver, isComplete]);
+  }, [dockAnimals, selectedId, order, activeHomes, placeAnimal, keyboardFocusIndex, showNamePrompt, showSettings, showLeaderboard, gameOver, isComplete, isHotseatMode, hotseatSessionState]);
 
-  // Attach global keyboard listener
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -717,6 +723,392 @@ export default function AnimalSortingGame() {
 
   // Timer bar color based on remaining time
   const barColor = isUrgent ? "#FF4444" : timeRatio > 0.5 ? "#4ECDC4" : "#FFC93C";
+
+  // ──────────────────────────────────────────────
+  // Hotseat Mode Handlers
+  // ──────────────────────────────────────────────
+  
+  const startHotseatSession = (namesList, selectedCount, selectedStageIdx) => {
+    const s = STAGES[selectedStageIdx];
+    const initialPlayers = Array.from({ length: selectedCount }).map((_, i) => ({
+      name: namesList[i]?.trim() || `Explorer ${i + 1}`,
+      score: 0,
+      time: 0,
+      completed: false,
+      mistakes: 0,
+    }));
+    
+    setPlayerCount(selectedCount);
+    setHotseatPlayers(initialPlayers);
+    setCurrentHotseatPlayerIndex(0);
+    setStageIndex(selectedStageIdx);
+    
+    // Reset active gameplay states
+    setOrder(shuffle(buildStageAnimals(s)));
+    setPlaced({});
+    setSelectedId(null);
+    setRemaining(customTimeLimits[s.id] ?? s.timeLimit);
+    setTimeUp(false);
+    setFinishedTime(null);
+    setJustBeatBest(false);
+    setScore(0);
+    setStreak(0);
+    setStreakToast(null);
+    setHintsLeft(s.maxHints);
+    setHintedBin(null);
+    setMistakes(0);
+    setKeyboardFocusIndex(-1);
+    
+    setHotseatSessionState("playing");
+    setIsHotseatMode(true);
+    setHint(`👧 ${initialPlayers[0].name}'s Turn — Sort the animals!`);
+  };
+
+  const handlePlayerTurnFinished = () => {
+    const timeUsed = learnMode ? 0 : stageTimeLimit - remaining;
+    const finalScore = score;
+    const finalMistakes = mistakes;
+    const finalCompleted = isComplete;
+
+    setHotseatPlayers((prev) => {
+      const copy = [...prev];
+      copy[currentHotseatPlayerIndex] = {
+        ...copy[currentHotseatPlayerIndex],
+        score: finalScore,
+        time: timeUsed,
+        completed: finalCompleted,
+        mistakes: finalMistakes,
+      };
+      return copy;
+    });
+
+    if (currentHotseatPlayerIndex === playerCount - 1) {
+      setHotseatSessionState("summary");
+    } else {
+      setHotseatSessionState("pass_device");
+    }
+  };
+
+  const startNextPlayerTurn = () => {
+    const nextIdx = currentHotseatPlayerIndex + 1;
+    setCurrentHotseatPlayerIndex(nextIdx);
+    
+    const s = STAGES[stageIndex];
+    
+    // Reset board & play state for next player
+    setOrder(shuffle(buildStageAnimals(s)));
+    setPlaced({});
+    setSelectedId(null);
+    setRemaining(customTimeLimits[s.id] ?? s.timeLimit);
+    setTimeUp(false);
+    setFinishedTime(null);
+    setJustBeatBest(false);
+    setScore(0);
+    setStreak(0);
+    setStreakToast(null);
+    setHintsLeft(s.maxHints);
+    setHintedBin(null);
+    setMistakes(0);
+    setKeyboardFocusIndex(-1);
+    
+    setHotseatSessionState("playing");
+    setHint(`👧 ${hotseatPlayers[nextIdx]?.name || `Explorer ${nextIdx + 1}`}'s Turn — Sort the animals!`);
+  };
+
+  const replayHotseatSession = () => {
+    const resetPlayers = hotseatPlayers.map(p => ({
+      ...p,
+      score: 0,
+      time: 0,
+      completed: false,
+      mistakes: 0
+    }));
+    setHotseatPlayers(resetPlayers);
+    setCurrentHotseatPlayerIndex(0);
+    
+    const s = STAGES[stageIndex];
+    
+    setOrder(shuffle(buildStageAnimals(s)));
+    setPlaced({});
+    setSelectedId(null);
+    setRemaining(customTimeLimits[s.id] ?? s.timeLimit);
+    setTimeUp(false);
+    setFinishedTime(null);
+    setJustBeatBest(false);
+    setScore(0);
+    setStreak(0);
+    setStreakToast(null);
+    setHintsLeft(s.maxHints);
+    setHintedBin(null);
+    setMistakes(0);
+    setKeyboardFocusIndex(-1);
+    
+    setHotseatSessionState("playing");
+    setHint(`👧 ${resetPlayers[0].name}'s Turn — Sort the animals!`);
+  };
+
+  // Sort players for podium summary: complete desc, score desc, time asc, mistakes asc
+  const rankedHotseatPlayers = [...hotseatPlayers].sort((a, b) => {
+    if (a.completed !== b.completed) return a.completed ? -1 : 1;
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.time !== b.time) return a.time - b.time;
+    return a.mistakes - b.mistakes;
+  });
+
+  // ──────────────────────────────────────────────
+  // Hotseat Sub-renders
+  // ──────────────────────────────────────────────
+
+  // Render Setup Screen
+  if (isHotseatMode && hotseatSessionState === "setup") {
+    return (
+      <div className="asg-root" style={{ minHeight: "100vh", background: activeTheme.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: activeTheme.text }}>
+        <style>{FONT_STYLE}</style>
+        <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: 30, maxWidth: 500, width: "100%", boxShadow: "0 10px 25px rgba(0,0,0,0.15)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+            <h2 className="asg-display" style={{ fontSize: 26, margin: 0, color: "#2B5B3E", display: "flex", alignItems: "center", gap: 8 }}>
+              <Users size={28} /> Group Play Setup
+            </h2>
+            <button
+              onClick={() => {
+                setIsHotseatMode(false);
+                startStage(stageIndex);
+              }}
+              style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", fontWeight: "bold", color: "#888" }}
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Select Player Count */}
+          <div style={{ marginBottom: 18 }}>
+            <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>1. How many players?</h4>
+            <div style={{ display: "flex", gap: 6 }}>
+              {[2, 3, 4, 5, 6].map((num) => (
+                <button
+                  key={num}
+                  onClick={() => setPlayerCount(num)}
+                  className="asg-display asg-focusable"
+                  style={{
+                    flex: 1,
+                    padding: "8px 0",
+                    border: "none",
+                    borderRadius: 12,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: playerCount === num ? "#FFC93C" : "#F3F4F6",
+                    color: playerCount === num ? "#5A3E00" : "#555"
+                  }}
+                >
+                  {num}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Enter Names */}
+          <div style={{ marginBottom: 18 }}>
+            <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>2. Enter explorer names:</h4>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, maxHeight: 180, overflowY: "auto", paddingRight: 4 }}>
+              {Array.from({ length: playerCount }).map((_, idx) => (
+                <div key={idx}>
+                  <label className="asg-display" style={{ fontSize: 11, fontWeight: 700, color: "#888", display: "block", marginBottom: 2 }}>Player {idx + 1}</label>
+                  <input
+                    type="text"
+                    value={hotseatSetupNames[idx] || ""}
+                    onChange={(e) => {
+                      const updated = [...hotseatSetupNames];
+                      updated[idx] = e.target.value;
+                      setHotseatSetupNames(updated);
+                    }}
+                    className="asg-focusable"
+                    style={{ width: "100%", padding: "8px 12px", borderRadius: 10, border: "2px solid #E5E7EB", fontWeight: 700, fontSize: 14 }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Select Stage Difficulty */}
+          <div style={{ marginBottom: 24 }}>
+            <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>3. Select Difficulty:</h4>
+            <div style={{ display: "flex", gap: 8 }}>
+              {STAGES.map((s, i) => (
+                <button
+                  key={s.id}
+                  onClick={() => setStageIndex(i)}
+                  className="asg-display asg-focusable"
+                  style={{
+                    flex: 1,
+                    padding: "8px 0",
+                    border: "none",
+                    borderRadius: 12,
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: stageIndex === i ? "#4ECDC4" : "#F3F4F6",
+                    color: stageIndex === i ? "#0B4F49" : "#555"
+                  }}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={() => startHotseatSession(hotseatSetupNames, playerCount, stageIndex)}
+            className="asg-display asg-focusable"
+            style={{ width: "100%", background: "#FF9F45", border: "none", color: "white", padding: "14px 0", borderRadius: 16, fontWeight: 700, fontSize: 18, cursor: "pointer", boxShadow: "0 4px 0 #CD6E1B" }}
+          >
+            Start Competition! 🚀
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Render Pass the Device Transition Screen
+  if (isHotseatMode && hotseatSessionState === "pass_device") {
+    const prevPlayer = hotseatPlayers[currentHotseatPlayerIndex];
+    const nextPlayer = hotseatPlayers[currentHotseatPlayerIndex + 1];
+    return (
+      <div className="asg-root" style={{ minHeight: "100vh", background: activeTheme.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: activeTheme.text }}>
+        <style>{FONT_STYLE}</style>
+        <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: 35, maxWidth: 440, width: "100%", textAlign: "center", boxShadow: "0 10px 25px rgba(0,0,0,0.15)" }}>
+          <div style={{ fontSize: 60 }}>👦➡️👧</div>
+          <h2 className="asg-display" style={{ fontSize: 28, color: "#2B5B3E", margin: "12px 0 6px" }}>Turn Finished!</h2>
+          
+          <div style={{ background: "#F9FAFB", borderRadius: 18, padding: 16, margin: "16px 0 24px" }}>
+            <p style={{ margin: 0, fontWeight: 700, color: "#555", fontSize: 15 }}>
+              Explorer <strong>{prevPlayer?.name}</strong> finished:
+            </p>
+            <p style={{ margin: "6px 0 0 0", fontWeight: 800, color: "#B5792A", fontSize: 18 }}>
+              Score: {prevPlayer?.score} pts ({prevPlayer?.completed ? "Completed! 🎉" : "Time's Up ⏰"})
+            </p>
+            <p style={{ margin: "2px 0 0 0", color: "#888", fontSize: 13 }}>
+              Mistakes: {prevPlayer?.mistakes} | Time: {formatTime(prevPlayer?.time)}
+            </p>
+          </div>
+
+          <h3 className="asg-display" style={{ fontSize: 20, color: "#FF9F45", marginBottom: 20 }}>
+            Pass the device to: <strong style={{ textDecoration: "underline" }}>{nextPlayer?.name}</strong>
+          </h3>
+
+          <button
+            onClick={startNextPlayerTurn}
+            className="asg-display asg-focusable"
+            style={{ width: "100%", background: "#4ECDC4", border: "none", color: "#0B4F49", padding: "14px 0", borderRadius: 16, fontWeight: 700, fontSize: 18, cursor: "pointer", boxShadow: "0 4px 0 #2E9A91" }}
+          >
+            I am Ready! 🏁
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Render Session Summary Podium Leaderboard
+  if (isHotseatMode && hotseatSessionState === "summary") {
+    return (
+      <div className="asg-root" style={{ minHeight: "100vh", background: activeTheme.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: activeTheme.text }}>
+        <style>{FONT_STYLE}</style>
+        <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: 30, maxWidth: 500, width: "100%", boxShadow: "0 10px 25px rgba(0,0,0,0.15)" }}>
+          <div style={{ textAlign: "center", marginBottom: 20 }}>
+            <div style={{ fontSize: 50 }}>🏆</div>
+            <h2 className="asg-display" style={{ fontSize: 28, margin: "6px 0", color: "#2B5B3E" }}>Session Standings</h2>
+            <p style={{ margin: 0, color: "#888", fontWeight: 700, fontSize: 14 }}>Classroom local group results ({stage.name} Stage)</p>
+          </div>
+
+          {/* Podium block design */}
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", gap: 10, margin: "20px 0 24px", height: 140 }}>
+            {/* 2nd Place */}
+            {rankedHotseatPlayers[1] && (
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <span style={{ fontSize: 24 }}>🥈</span>
+                <span className="asg-display" style={{ fontSize: 12, fontWeight: 700, color: "#666", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 90 }}>{rankedHotseatPlayers[1].name}</span>
+                <div style={{ width: "100%", background: "#E5E7EB", height: 60, borderRadius: "8px 8px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#374151" }}>
+                  <span style={{ fontSize: 14, fontWeight: 800 }}>{rankedHotseatPlayers[1].score}</span>
+                  <span style={{ fontSize: 10, fontWeight: 600 }}>pts</span>
+                </div>
+              </div>
+            )}
+
+            {/* 1st Place */}
+            {rankedHotseatPlayers[0] && (
+              <div style={{ flex: 1.2, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <span style={{ fontSize: 34, animation: "asg-bob 2.6s ease-in-out infinite" }}>👑🥇</span>
+                <span className="asg-display" style={{ fontSize: 14, fontWeight: 800, color: "#D97706", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 110 }}>{rankedHotseatPlayers[0].name}</span>
+                <div style={{ width: "100%", background: "#FEF3C7", height: 85, border: "2px solid #F59E0B", borderRadius: "10px 10px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#92400E" }}>
+                  <span style={{ fontSize: 18, fontWeight: 900 }}>{rankedHotseatPlayers[0].score}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700 }}>pts</span>
+                </div>
+              </div>
+            )}
+
+            {/* 3rd Place */}
+            {rankedHotseatPlayers[2] && (
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <span style={{ fontSize: 24 }}>🥉</span>
+                <span className="asg-display" style={{ fontSize: 12, fontWeight: 700, color: "#666", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 90 }}>{rankedHotseatPlayers[2].name}</span>
+                <div style={{ width: "100%", background: "#FEE2E2", height: 45, borderRadius: "8px 8px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#991B1B" }}>
+                  <span style={{ fontSize: 13, fontWeight: 800 }}>{rankedHotseatPlayers[2].score}</span>
+                  <span style={{ fontSize: 10, fontWeight: 600 }}>pts</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Remaining ranks in list format */}
+          {rankedHotseatPlayers.length > 3 && (
+            <div style={{ borderTop: "2px dashed #E5E7EB", paddingTop: 10, marginBottom: 20 }}>
+              {rankedHotseatPlayers.slice(3).map((p, idx) => (
+                <div key={idx} style={{ display: "flex", justifyContent: "space-between", padding: "4px 8px", fontSize: 13, color: "#666", fontWeight: 700 }}>
+                  <span>{idx + 4}. {p.name}</span>
+                  <span>{p.score} pts ({formatTime(p.time)})</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Actions */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button
+              onClick={replayHotseatSession}
+              className="asg-display asg-focusable"
+              style={{ width: "100%", background: "#4ECDC4", border: "none", color: "#0B4F49", padding: "12px 0", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: "pointer", boxShadow: "0 4px 0 #2E9A91" }}
+            >
+              Play Stage Again 🔄
+            </button>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                onClick={() => setHotseatSessionState("setup")}
+                className="asg-display asg-focusable"
+                style={{ flex: 1, background: "#FFC93C", border: "none", color: "#5A3E00", padding: "11px 0", borderRadius: 12, fontWeight: 700, fontSize: 14, cursor: "pointer" }}
+              >
+                Configure New Game
+              </button>
+              <button
+                onClick={() => {
+                  setIsHotseatMode(false);
+                  startStage(stageIndex);
+                }}
+                className="asg-display asg-focusable"
+                style={{ flex: 1, background: "#F3F4F6", border: "none", color: "#555", padding: "11px 0", borderRadius: 12, fontWeight: 700, fontSize: 14, cursor: "pointer" }}
+              >
+                Exit Group Mode
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ──────────────────────────────────────────────
+  // Regular Game Overlay Intercept (Turn Finish Confirm Dialog)
+  // ──────────────────────────────────────────────
+  const showTurnEndOverlay = isHotseatMode && (isComplete || gameOver);
 
   return (
     <div
@@ -741,57 +1133,65 @@ export default function AnimalSortingGame() {
       {/* Top controls bar */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px 0", position: "relative", zIndex: 2 }}>
         
-        {/* Left Actions (Learn Mode + Student Profile Badge) */}
+        {/* Left Actions */}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button
-            onClick={() => {
-              setLearnMode((m) => !m);
-              if (!learnMode) {
-                setTimeUp(false);
-                setHint("🎓 Learn Mode — no timer, take your time!");
-              } else {
-                setRemaining(stageTimeLimit);
-                setHint("Tap an animal, then tap its home! Or drag it there.");
-              }
-            }}
-            className="asg-display asg-focusable"
-            style={{
-              background: learnMode ? "#A78BFA" : "rgba(255,255,255,0.7)",
-              border: "none",
-              borderRadius: 14,
-              padding: "5px 12px",
-              fontSize: 12,
-              fontWeight: 600,
-              color: learnMode ? "white" : "#2B5B3E",
-              cursor: "pointer",
-              transition: "all 0.2s",
-              boxShadow: `0 2px 4px ${activeTheme.shadow}`,
-            }}
-          >
-            {learnMode ? "🎓 Learn" : "⏱️ Timed"}
-          </button>
+          {!isHotseatMode ? (
+            <>
+              <button
+                onClick={() => {
+                  setLearnMode((m) => !m);
+                  if (!learnMode) {
+                    setTimeUp(false);
+                    setHint("🎓 Learn Mode — no timer, take your time!");
+                  } else {
+                    setRemaining(stageTimeLimit);
+                    setHint("Tap an animal, then tap its home! Or drag it there.");
+                  }
+                }}
+                className="asg-display asg-focusable"
+                style={{
+                  background: learnMode ? "#A78BFA" : "rgba(255,255,255,0.7)",
+                  border: "none",
+                  borderRadius: 14,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: learnMode ? "white" : "#2B5B3E",
+                  cursor: "pointer",
+                  transition: "all 0.2s",
+                  boxShadow: `0 2px 4px ${activeTheme.shadow}`,
+                }}
+              >
+                {learnMode ? "🎓 Learn" : "⏱️ Timed"}
+              </button>
 
-          <button
-            onClick={() => setShowNamePrompt(true)}
-            className="asg-display asg-focusable"
-            style={{
-              background: "rgba(255,255,255,0.7)",
-              border: "none",
-              borderRadius: 14,
-              padding: "5px 12px",
-              fontSize: 12,
-              fontWeight: 600,
-              color: "#2B5B3E",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              boxShadow: `0 2px 4px ${activeTheme.shadow}`,
-            }}
-          >
-            <User size={14} />
-            <span>{studentName || "Explorer"}</span>
-          </button>
+              <button
+                onClick={() => setShowNamePrompt(true)}
+                className="asg-display asg-focusable"
+                style={{
+                  background: "rgba(255,255,255,0.7)",
+                  border: "none",
+                  borderRadius: 14,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#2B5B3E",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  boxShadow: `0 2px 4px ${activeTheme.shadow}`,
+                }}
+              >
+                <User size={14} />
+                <span>{studentName || "Explorer"}</span>
+              </button>
+            </>
+          ) : (
+            <div className="asg-display" style={{ background: "rgba(255,255,255,0.75)", color: "#9E5900", fontWeight: 800, fontSize: 13, padding: "5px 12px", borderRadius: 14, boxShadow: `0 2px 4px ${activeTheme.shadow}` }}>
+              👦 Explorer: {hotseatPlayers[currentHotseatPlayerIndex]?.name} ({currentHotseatPlayerIndex + 1}/{playerCount})
+            </div>
+          )}
         </div>
 
         {/* Stage indicator */}
@@ -799,7 +1199,7 @@ export default function AnimalSortingGame() {
           {STAGES.map((s, i) => (
             <React.Fragment key={s.id}>
               <button
-                onClick={() => startStage(i)}
+                onClick={() => !isHotseatMode && startStage(i)}
                 className="asg-display asg-focusable"
                 style={{
                   fontSize: 13,
@@ -807,9 +1207,10 @@ export default function AnimalSortingGame() {
                   border: "none",
                   background: "transparent",
                   color: i === stageIndex ? "#2B5B3E" : i < stageIndex ? "#7AAE8A" : "#B7C9BC",
-                  cursor: "pointer",
+                  cursor: isHotseatMode ? "not-allowed" : "pointer",
                   textDecoration: i < stageIndex ? "underline" : "none",
                 }}
+                disabled={isHotseatMode}
               >
                 {s.name}
               </button>
@@ -818,13 +1219,26 @@ export default function AnimalSortingGame() {
           ))}
         </div>
 
-        {/* Right Actions (Leaderboard + Sound + Settings) */}
+        {/* Right Actions (Group Play + Leaderboard + Sound + Settings) */}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          
+          {/* Local Group Play Toggle Button */}
           <button
-            onClick={() => setShowLeaderboard(true)}
+            onClick={() => {
+              if (isHotseatMode) {
+                if (window.confirm("Exit Group Competition? Your current session standings will be reset.")) {
+                  setIsHotseatMode(false);
+                  setHotseatSessionState("setup");
+                  startStage(stageIndex);
+                }
+              } else {
+                setHotseatSessionState("setup");
+                setIsHotseatMode(true);
+              }
+            }}
             className="asg-focusable"
             style={{
-              background: "rgba(255,255,255,0.7)",
+              background: isHotseatMode ? "#FFC93C" : "rgba(255,255,255,0.7)",
               border: "none",
               borderRadius: 14,
               padding: "5px 10px",
@@ -833,10 +1247,30 @@ export default function AnimalSortingGame() {
               alignItems: "center",
               boxShadow: `0 2px 4px ${activeTheme.shadow}`,
             }}
-            aria-label="View Leaderboard"
+            aria-label="Play with Friends"
           >
-            <Trophy size={18} color="#E8A400" />
+            <Users size={18} color="#2B5B3E" />
           </button>
+
+          {!isHotseatMode && (
+            <button
+              onClick={() => setShowLeaderboard(true)}
+              className="asg-focusable"
+              style={{
+                background: "rgba(255,255,255,0.7)",
+                border: "none",
+                borderRadius: 14,
+                padding: "5px 10px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                boxShadow: `0 2px 4px ${activeTheme.shadow}`,
+              }}
+              aria-label="View Leaderboard"
+            >
+              <Trophy size={18} color="#E8A400" />
+            </button>
+          )}
 
           <button
             onClick={() => setSoundOn((s) => !s)}
@@ -895,7 +1329,7 @@ export default function AnimalSortingGame() {
           )}
         </div>
 
-        {/* Timer (hidden in learn mode) */}
+        {/* Timer */}
         {!learnMode && (
           <div
             role="timer"
@@ -919,7 +1353,7 @@ export default function AnimalSortingGame() {
         )}
 
         {/* Best time */}
-        {bestTimes[stage.id] !== undefined && !learnMode && (
+        {bestTimes[stage.id] !== undefined && !learnMode && !isHotseatMode && (
           <div style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(255,255,255,0.7)", borderRadius: 14, padding: "4px 10px" }}>
             <Trophy size={14} color="#E8A400" />
             <span className="asg-display" style={{ fontWeight: 600, color: "#B5792A", fontSize: 13 }}>Best: {formatTime(bestTimes[stage.id])}</span>
@@ -958,7 +1392,7 @@ export default function AnimalSortingGame() {
         )}
       </div>
 
-      {/* Countdown progress bar (hidden in learn mode) */}
+      {/* Countdown progress bar */}
       {!learnMode && (
         <div style={{ maxWidth: 420, width: "88%", margin: "6px auto 0", position: "relative", zIndex: 2 }}>
           <div
@@ -1004,7 +1438,7 @@ export default function AnimalSortingGame() {
         </div>
       )}
 
-      {/* Keyboard Shortcuts tips block inside active gameplay */}
+      {/* Keyboard navigation helper */}
       {keyboardFocusIndex >= 0 && (
         <div style={{ display: "flex", justifyContent: "center", marginTop: 8, position: "relative", zIndex: 2 }}>
           <div className="asg-display" style={{ background: "rgba(255,255,255,0.85)", padding: "4px 14px", borderRadius: 12, fontSize: 12, color: "#333", fontWeight: 700, boxShadow: "0 2px 6px rgba(0,0,0,0.1)" }}>
@@ -1122,8 +1556,12 @@ export default function AnimalSortingGame() {
         <div key={f.id} className="asg-plus asg-display" style={{ position: "fixed", left: f.x, top: f.y, color: "#E8A400", fontWeight: 700, fontSize: 20, zIndex: 60, pointerEvents: "none" }}>{f.text}</div>
       ))}
 
-      {/* Time's Up overlay */}
-      {gameOver && (
+      {/* ────────────────────────────────────────────── */}
+      {/* STANDARD SINGLE PLAYER OVERLAYS (Hidden in Hotseat) */}
+      {/* ────────────────────────────────────────────── */}
+
+      {/* 1. Time's Up single player */}
+      {gameOver && !isHotseatMode && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(120,30,30,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
           <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: "30px 26px", textAlign: "center", maxWidth: 360, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
             <div style={{ fontSize: 54 }}>⏰</div>
@@ -1161,8 +1599,8 @@ export default function AnimalSortingGame() {
         </div>
       )}
 
-      {/* Completion overlay */}
-      {isComplete && (
+      {/* 2. Stage Completion single player */}
+      {isComplete && !isHotseatMode && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(43,91,62,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
           <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: "30px 26px", textAlign: "center", maxWidth: 380, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
             <div className={isLastStage ? "asg-trophy" : ""} style={{ fontSize: 54 }}>{isLastStage ? "🏆" : "🎉"}</div>
@@ -1194,7 +1632,6 @@ export default function AnimalSortingGame() {
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
               
-              {/* Print Certificate button - only visible after completing all levels (last stage) */}
               {isLastStage && (
                 <button
                   onClick={() => window.print()}
@@ -1234,8 +1671,39 @@ export default function AnimalSortingGame() {
         </div>
       )}
 
-      {/* Shuffle button */}
-      {!isComplete && !timeUp && (
+      {/* ────────────────────────────────────────────── */}
+      {/* TURN-ENDED HOTSEAT OVERLAY (Turn Complete)     */}
+      {/* ────────────────────────────────────────────── */}
+      {showTurnEndOverlay && (
+        <div style={{ position: "fixed", inset: 0, background: isComplete ? "rgba(43,91,62,0.6)" : "rgba(120,30,30,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
+          <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: "32px 26px", textAlign: "center", maxWidth: 380, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
+            <div style={{ fontSize: 54 }}>{isComplete ? "🎉" : "⏰"}</div>
+            <h2 className="asg-display" style={{ fontSize: 26, color: isComplete ? "#2B5B3E" : "#A63D2F", margin: "8px 0" }}>
+              {isComplete ? "Stage Sorted!" : "Time's Up!"}
+            </h2>
+            <p style={{ color: "#4a4a4a", fontWeight: 700, margin: "0 0 4px 0" }}>
+              {hotseatPlayers[currentHotseatPlayerIndex]?.name || "Explorer"} sorted {placedCount} of {total} animals!
+            </p>
+            <p style={{ color: "#B5792A", fontWeight: 700, marginBottom: 8, fontSize: 16 }}>
+              Score: {score} points {mistakes === 0 && isComplete ? "— Perfect! ⭐" : ""}
+            </p>
+            <p style={{ color: "#999", fontWeight: 600, marginBottom: 20, fontSize: 13 }}>
+              Mistakes made: {mistakes} | Remaining time: {formatTime(remaining)}
+            </p>
+            
+            <button
+              onClick={handlePlayerTurnFinished}
+              className="asg-display asg-focusable"
+              style={{ width: "100%", background: "#4ECDC4", border: "none", color: "#0B4F49", padding: "12px 0", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: "pointer", boxShadow: "0 4px 0 #2E9A91" }}
+            >
+              {currentHotseatPlayerIndex === playerCount - 1 ? "See Standings 🏆" : "Review & Pass ➡️"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Shuffle button (Practice only, hidden in Hotseat) */}
+      {!isComplete && !timeUp && !isHotseatMode && (
         <div style={{ display: "flex", justifyContent: "center", marginTop: 8, position: "relative", zIndex: 2 }}>
           <button
             onClick={() => startStage(stageIndex)}
@@ -1248,11 +1716,11 @@ export default function AnimalSortingGame() {
       )}
 
       {/* ────────────────────────────────────────────── */}
-      {/* MODALS SECTION (Name Prompt, Settings, Leaderboard) */}
+      {/* STANDARD SINGLE PLAYER MODALS                  */}
       {/* ────────────────────────────────────────────── */}
 
       {/* 1. Student Name Prompt Modal */}
-      {showNamePrompt && (
+      {showNamePrompt && !isHotseatMode && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}>
           <div className="asg-pop" style={{ background: "white", borderRadius: 24, padding: 30, maxWidth: 400, width: "100%", textAlign: "center", boxShadow: "0 10px 25px rgba(0,0,0,0.2)" }}>
             <span style={{ fontSize: 50 }}>🐾</span>
@@ -1298,7 +1766,7 @@ export default function AnimalSortingGame() {
       )}
 
       {/* 2. Leaderboard Modal */}
-      {showLeaderboard && (
+      {showLeaderboard && !isHotseatMode && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}>
           <div className="asg-pop" style={{ background: "white", borderRadius: 24, padding: "24px 20px", maxWidth: 460, width: "100%", boxShadow: "0 10px 25px rgba(0,0,0,0.2)", display: "flex", flexDirection: "column", maxHeight: "85vh" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -1314,7 +1782,6 @@ export default function AnimalSortingGame() {
               </button>
             </div>
 
-            {/* Stage tabs in leaderboard */}
             <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
               {STAGES.map((s) => (
                 <button
@@ -1338,7 +1805,6 @@ export default function AnimalSortingGame() {
               ))}
             </div>
 
-            {/* Leaderboard Table list */}
             <div style={{ overflowY: "auto", flex: 1, minHeight: 180 }}>
               {leaderboard.filter(e => e.stageId === leaderboardTab).length === 0 ? (
                 <div style={{ textAlign: "center", color: "#888", padding: "40px 0", fontWeight: 600 }}>
@@ -1544,7 +2010,7 @@ export default function AnimalSortingGame() {
         </div>
       </div>
 
-      {/* Drag preview floating card (rendered at root level to avoid stacking context issues) */}
+      {/* Drag preview floating card */}
       {dragId && (() => {
         const animal = order.find((a) => a.uid === dragId);
         if (!animal) return null;
