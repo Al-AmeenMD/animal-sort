@@ -1022,7 +1022,7 @@ export default function AnimalSortingGame() {
           const isKbFocused = keyboardFocusIndex === index;
           
           const style = isDragging
-            ? { position: "fixed", left: dragPos.x - 40, top: dragPos.y - 40, zIndex: 50, pointerEvents: "none" }
+            ? { opacity: 0, pointerEvents: "none" }
             : { position: "relative" };
           
           return (
@@ -1543,6 +1543,41 @@ export default function AnimalSortingGame() {
           </div>
         </div>
       </div>
+
+      {/* Drag preview floating card (rendered at root level to avoid stacking context issues) */}
+      {dragId && (() => {
+        const animal = order.find((a) => a.uid === dragId);
+        if (!animal) return null;
+        return (
+          <div
+            style={{
+              position: "fixed",
+              left: dragPos.x - 40,
+              top: dragPos.y - 40,
+              width: 80,
+              height: 80,
+              background: "white",
+              borderRadius: 18,
+              border: "4px solid #FFC93C",
+              boxShadow: "0 10px 25px rgba(0,0,0,0.2)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 36,
+              zIndex: 9999, // on top of everything!
+              pointerEvents: "none",
+            }}
+          >
+            <span style={{ lineHeight: 1 }}>{animal.emoji}</span>
+            {showAnimalNames && (
+              <span className="asg-card-label" style={{ fontSize: 11, fontWeight: 700, color: "#555", lineHeight: 1, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 70, textAlign: "center" }}>
+                {animal.name}
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
     </div>
   );
