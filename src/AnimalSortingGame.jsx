@@ -1194,14 +1194,16 @@ export default function AnimalSortingGame() {
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
               
-              {/* Print Certificate button */}
-              <button
-                onClick={() => window.print()}
-                className="asg-display asg-focusable"
-                style={{ background: "#FFD700", border: "none", borderRadius: 16, padding: "12px 18px", fontSize: 15, fontWeight: 700, color: "#8B6508", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "0 4px 0 #CD9B1D" }}
-              >
-                🖨️ Print Certificate
-              </button>
+              {/* Print Certificate button - only visible after completing all levels (last stage) */}
+              {isLastStage && (
+                <button
+                  onClick={() => window.print()}
+                  className="asg-display asg-focusable"
+                  style={{ background: "#FFD700", border: "none", borderRadius: 16, padding: "12px 18px", fontSize: 15, fontWeight: 700, color: "#8B6508", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "0 4px 0 #CD9B1D" }}
+                >
+                  🖨️ Print Certificate
+                </button>
+              )}
 
               {!isLastStage ? (
                 <button
