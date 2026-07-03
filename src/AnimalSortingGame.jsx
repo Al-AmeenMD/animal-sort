@@ -32,6 +32,7 @@ function sfxCorrect() {
   setTimeout(() => playTone(784, 0.18, "sine", 0.2), 160);
 }
 
+// Gentle wrong boop
 function sfxWrong() {
   playTone(200, 0.15, "square", 0.1);
   setTimeout(() => playTone(180, 0.2, "square", 0.1), 120);
@@ -378,13 +379,16 @@ export default function AnimalSortingGame() {
   const [customTimeLimits, setCustomTimeLimits] = useState({ 1: 60, 2: 120, 3: 180 });
   const [currentTheme, setCurrentTheme] = useState("sky");
 
-  // Classroom Local Hotseat Multiplayer state
+  // Classroom Local Hotseat Multiplayer states
   const [isHotseatMode, setIsHotseatMode] = useState(false);
   const [hotseatSessionState, setHotseatSessionState] = useState("setup"); // 'setup' | 'playing' | 'pass_device' | 'summary'
   const [playerCount, setPlayerCount] = useState(2);
-  const [hotseatPlayers, setHotseatPlayers] = useState([]); // [{ name: "Alex", score: 0, time: 0, completed: false, mistakes: 0 }]
+  const [hotseatPlayers, setHotseatPlayers] = useState([]); // [{ name, score, time, completed, mistakes, maxStageIndex }]
   const [currentHotseatPlayerIndex, setCurrentHotseatPlayerIndex] = useState(0);
   const [hotseatSetupNames, setHotseatSetupNames] = useState(["Explorer 1", "Explorer 2", "Explorer 3", "Explorer 4", "Explorer 5", "Explorer 6", "Explorer 7", "Explorer 8"]);
+  
+  // Track cumulative time spent by a player across advanced stages in their turn
+  const [hotseatCumulativeTime, setHotseatCumulativeTime] = useState(0);
 
   // Game Engine state
   const stageTimeLimit = customTimeLimits[stage.id] ?? stage.timeLimit;
@@ -728,20 +732,23 @@ export default function AnimalSortingGame() {
   // Hotseat Mode Handlers
   // ──────────────────────────────────────────────
   
-  const startHotseatSession = (namesList, selectedCount, selectedStageIdx) => {
-    const s = STAGES[selectedStageIdx];
+  const startHotseatSession = (namesList, selectedCount) => {
+    // Session always starts at stage index 0 (Easy) for the first player
+    const s = STAGES[0];
     const initialPlayers = Array.from({ length: selectedCount }).map((_, i) => ({
       name: namesList[i]?.trim() || `Explorer ${i + 1}`,
       score: 0,
       time: 0,
       completed: false,
       mistakes: 0,
+      maxStageIndex: 0, // Reached stage index (0 = Easy, 1 = Medium, 2 = Hard)
     }));
     
     setPlayerCount(selectedCount);
     setHotseatPlayers(initialPlayers);
     setCurrentHotseatPlayerIndex(0);
-    setStageIndex(selectedStageIdx);
+    setStageIndex(0);
+    setHotseatCumulativeTime(0);
     
     // Reset active gameplay states
     setOrder(shuffle(buildStageAnimals(s)));
@@ -765,19 +772,21 @@ export default function AnimalSortingGame() {
   };
 
   const handlePlayerTurnFinished = () => {
-    const timeUsed = learnMode ? 0 : stageTimeLimit - remaining;
+    // Cumulative calculations for score, mistakes, and time used
+    const finalTimeUsed = hotseatCumulativeTime + (learnMode ? 0 : stageTimeLimit - remaining);
     const finalScore = score;
     const finalMistakes = mistakes;
-    const finalCompleted = isComplete;
+    const finalCompleted = isComplete && isLastStage; // Finished last stage
 
     setHotseatPlayers((prev) => {
       const copy = [...prev];
       copy[currentHotseatPlayerIndex] = {
         ...copy[currentHotseatPlayerIndex],
         score: finalScore,
-        time: timeUsed,
+        time: finalTimeUsed,
         completed: finalCompleted,
         mistakes: finalMistakes,
+        maxStageIndex: stageIndex,
       };
       return copy;
     });
@@ -793,9 +802,12 @@ export default function AnimalSortingGame() {
     const nextIdx = currentHotseatPlayerIndex + 1;
     setCurrentHotseatPlayerIndex(nextIdx);
     
-    const s = STAGES[stageIndex];
+    // Next player starts fresh at stage 0 (Easy)
+    setStageIndex(0);
+    setHotseatCumulativeTime(0);
+    const s = STAGES[0];
     
-    // Reset board & play state for next player
+    // Reset active game state for next player
     setOrder(shuffle(buildStageAnimals(s)));
     setPlaced({});
     setSelectedId(null);
@@ -821,12 +833,16 @@ export default function AnimalSortingGame() {
       score: 0,
       time: 0,
       completed: false,
-      mistakes: 0
+      mistakes: 0,
+      maxStageIndex: 0,
     }));
     setHotseatPlayers(resetPlayers);
     setCurrentHotseatPlayerIndex(0);
     
-    const s = STAGES[stageIndex];
+    // Reset stage index back to 0 (Easy)
+    setStageIndex(0);
+    setHotseatCumulativeTime(0);
+    const s = STAGES[0];
     
     setOrder(shuffle(buildStageAnimals(s)));
     setPlaced({});
@@ -847,8 +863,9 @@ export default function AnimalSortingGame() {
     setHint(`👧 ${resetPlayers[0].name}'s Turn — Sort the animals!`);
   };
 
-  // Sort players for podium summary: complete desc, score desc, time asc, mistakes asc
+  // Sort players for summary: Reached Level desc, Reached final completion desc, score desc, time asc, mistakes asc
   const rankedHotseatPlayers = [...hotseatPlayers].sort((a, b) => {
+    if (a.maxStageIndex !== b.maxStageIndex) return b.maxStageIndex - a.maxStageIndex;
     if (a.completed !== b.completed) return a.completed ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
     if (a.time !== b.time) return a.time - b.time;
@@ -880,6 +897,10 @@ export default function AnimalSortingGame() {
             </button>
           </div>
 
+          <p style={{ fontSize: 13, color: "#777", fontWeight: 700, margin: "0 0 16px 0", background: "#FEF3C7", padding: "8px 12px", borderRadius: 10, borderLeft: "4px solid #F59E0B" }}>
+            ⭐ <strong>Hotseat Challenge Rule:</strong> Everyone starts at <strong>Easy</strong>. Beat a level to advance to the next! If you fail, the device is passed to the next player.
+          </p>
+
           {/* Select Player Count */}
           <div style={{ marginBottom: 18 }}>
             <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>1. How many players?</h4>
@@ -908,7 +929,7 @@ export default function AnimalSortingGame() {
           </div>
 
           {/* Enter Names */}
-          <div style={{ marginBottom: 18 }}>
+          <div style={{ marginBottom: 24 }}>
             <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>2. Enter explorer names:</h4>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, maxHeight: 180, overflowY: "auto", paddingRight: 4 }}>
               {Array.from({ length: playerCount }).map((_, idx) => (
@@ -930,39 +951,12 @@ export default function AnimalSortingGame() {
             </div>
           </div>
 
-          {/* Select Stage Difficulty */}
-          <div style={{ marginBottom: 24 }}>
-            <h4 className="asg-display" style={{ fontSize: 15, margin: "0 0 6px 0", color: "#555" }}>3. Select Difficulty:</h4>
-            <div style={{ display: "flex", gap: 8 }}>
-              {STAGES.map((s, i) => (
-                <button
-                  key={s.id}
-                  onClick={() => setStageIndex(i)}
-                  className="asg-display asg-focusable"
-                  style={{
-                    flex: 1,
-                    padding: "8px 0",
-                    border: "none",
-                    borderRadius: 12,
-                    fontSize: 14,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    background: stageIndex === i ? "#4ECDC4" : "#F3F4F6",
-                    color: stageIndex === i ? "#0B4F49" : "#555"
-                  }}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <button
-            onClick={() => startHotseatSession(hotseatSetupNames, playerCount, stageIndex)}
+            onClick={() => startHotseatSession(hotseatSetupNames, playerCount)}
             className="asg-display asg-focusable"
             style={{ width: "100%", background: "#FF9F45", border: "none", color: "white", padding: "14px 0", borderRadius: 16, fontWeight: 700, fontSize: 18, cursor: "pointer", boxShadow: "0 4px 0 #CD6E1B" }}
           >
-            Start Competition! 🚀
+            Start Challenge! 🚀
           </button>
         </div>
       </div>
@@ -982,19 +976,23 @@ export default function AnimalSortingGame() {
           
           <div style={{ background: "#F9FAFB", borderRadius: 18, padding: 16, margin: "16px 0 24px" }}>
             <p style={{ margin: 0, fontWeight: 700, color: "#555", fontSize: 15 }}>
-              Explorer <strong>{prevPlayer?.name}</strong> finished:
+              Explorer <strong>{prevPlayer?.name}</strong> finished their run:
             </p>
             <p style={{ margin: "6px 0 0 0", fontWeight: 800, color: "#B5792A", fontSize: 18 }}>
-              Score: {prevPlayer?.score} pts ({prevPlayer?.completed ? "Completed! 🎉" : "Time's Up ⏰"})
+              Score: {prevPlayer?.score} pts ({prevPlayer?.completed ? "Cleared All! 🏆" : `Reached ${STAGES[prevPlayer?.maxStageIndex]?.name}`})
             </p>
             <p style={{ margin: "2px 0 0 0", color: "#888", fontSize: 13 }}>
-              Mistakes: {prevPlayer?.mistakes} | Time: {formatTime(prevPlayer?.time)}
+              Mistakes: {prevPlayer?.mistakes} | Total Time: {formatTime(prevPlayer?.time)}
             </p>
           </div>
 
           <h3 className="asg-display" style={{ fontSize: 20, color: "#FF9F45", marginBottom: 20 }}>
             Pass the device to: <strong style={{ textDecoration: "underline" }}>{nextPlayer?.name}</strong>
           </h3>
+
+          <p style={{ fontSize: 12, color: "#999", fontWeight: 700, marginTop: -10, marginBottom: 20 }}>
+            ({nextPlayer?.name} will start fresh at the <strong>Easy</strong> Level)
+          </p>
 
           <button
             onClick={startNextPlayerTurn}
@@ -1017,7 +1015,7 @@ export default function AnimalSortingGame() {
           <div style={{ textAlign: "center", marginBottom: 20 }}>
             <div style={{ fontSize: 50 }}>🏆</div>
             <h2 className="asg-display" style={{ fontSize: 28, margin: "6px 0", color: "#2B5B3E" }}>Session Standings</h2>
-            <p style={{ margin: 0, color: "#888", fontWeight: 700, fontSize: 14 }}>Classroom local group results ({stage.name} Stage)</p>
+            <p style={{ margin: 0, color: "#888", fontWeight: 700, fontSize: 14 }}>Classroom local group challenge results</p>
           </div>
 
           {/* Podium block design */}
@@ -1029,7 +1027,7 @@ export default function AnimalSortingGame() {
                 <span className="asg-display" style={{ fontSize: 12, fontWeight: 700, color: "#666", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 90 }}>{rankedHotseatPlayers[1].name}</span>
                 <div style={{ width: "100%", background: "#E5E7EB", height: 60, borderRadius: "8px 8px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#374151" }}>
                   <span style={{ fontSize: 14, fontWeight: 800 }}>{rankedHotseatPlayers[1].score}</span>
-                  <span style={{ fontSize: 10, fontWeight: 600 }}>pts</span>
+                  <span style={{ fontSize: 9, fontWeight: 700, color: "#666" }}>{STAGES[rankedHotseatPlayers[1].maxStageIndex]?.name}</span>
                 </div>
               </div>
             )}
@@ -1041,7 +1039,7 @@ export default function AnimalSortingGame() {
                 <span className="asg-display" style={{ fontSize: 14, fontWeight: 800, color: "#D97706", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 110 }}>{rankedHotseatPlayers[0].name}</span>
                 <div style={{ width: "100%", background: "#FEF3C7", height: 85, border: "2px solid #F59E0B", borderRadius: "10px 10px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#92400E" }}>
                   <span style={{ fontSize: 18, fontWeight: 900 }}>{rankedHotseatPlayers[0].score}</span>
-                  <span style={{ fontSize: 11, fontWeight: 700 }}>pts</span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: "#B45309" }}>{rankedHotseatPlayers[0].completed ? "Completed!" : STAGES[rankedHotseatPlayers[0].maxStageIndex]?.name}</span>
                 </div>
               </div>
             )}
@@ -1053,7 +1051,7 @@ export default function AnimalSortingGame() {
                 <span className="asg-display" style={{ fontSize: 12, fontWeight: 700, color: "#666", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 90 }}>{rankedHotseatPlayers[2].name}</span>
                 <div style={{ width: "100%", background: "#FEE2E2", height: 45, borderRadius: "8px 8px 0 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#991B1B" }}>
                   <span style={{ fontSize: 13, fontWeight: 800 }}>{rankedHotseatPlayers[2].score}</span>
-                  <span style={{ fontSize: 10, fontWeight: 600 }}>pts</span>
+                  <span style={{ fontSize: 9, fontWeight: 700, color: "#EF4444" }}>{STAGES[rankedHotseatPlayers[2].maxStageIndex]?.name}</span>
                 </div>
               </div>
             )}
@@ -1065,11 +1063,35 @@ export default function AnimalSortingGame() {
               {rankedHotseatPlayers.slice(3).map((p, idx) => (
                 <div key={idx} style={{ display: "flex", justifyContent: "space-between", padding: "4px 8px", fontSize: 13, color: "#666", fontWeight: 700 }}>
                   <span>{idx + 4}. {p.name}</span>
-                  <span>{p.score} pts ({formatTime(p.time)})</span>
+                  <span>{p.score} pts ({STAGES[p.maxStageIndex]?.name} | {formatTime(p.time)})</span>
                 </div>
               ))}
             </div>
           )}
+
+          {/* Detailed Leaderboard list for teacher review */}
+          <div style={{ overflowY: "auto", maxHeight: 150, border: "1px solid #E5E7EB", borderRadius: 12, padding: "8px 12px", marginBottom: 20 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid #E5E7EB", color: "#888", fontWeight: 700 }}>
+                  <th>Name</th>
+                  <th>Limit Reached</th>
+                  <th>Score</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rankedHotseatPlayers.map((p, idx) => (
+                  <tr key={idx} style={{ borderBottom: "1px solid #F3F4F6", fontWeight: 600 }}>
+                    <td style={{ padding: "6px 0" }}>{p.name}</td>
+                    <td style={{ padding: "6px 0", color: "#4B5563" }}>{p.completed ? "Beat Game 🏆" : STAGES[p.maxStageIndex]?.name}</td>
+                    <td style={{ padding: "6px 0", color: "#B5792A" }}>{p.score} pts</td>
+                    <td style={{ padding: "6px 0" }}>{formatTime(p.time)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {/* Actions */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1078,7 +1100,7 @@ export default function AnimalSortingGame() {
               className="asg-display asg-focusable"
               style={{ width: "100%", background: "#4ECDC4", border: "none", color: "#0B4F49", padding: "12px 0", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: "pointer", boxShadow: "0 4px 0 #2E9A91" }}
             >
-              Play Stage Again 🔄
+              Challenge Again 🔄
             </button>
             <div style={{ display: "flex", gap: 10 }}>
               <button
@@ -1086,7 +1108,7 @@ export default function AnimalSortingGame() {
                 className="asg-display asg-focusable"
                 style={{ flex: 1, background: "#FFC93C", border: "none", color: "#5A3E00", padding: "11px 0", borderRadius: 12, fontWeight: 700, fontSize: 14, cursor: "pointer" }}
               >
-                Configure New Game
+                New Session setup
               </button>
               <button
                 onClick={() => {
@@ -1106,9 +1128,10 @@ export default function AnimalSortingGame() {
   }
 
   // ──────────────────────────────────────────────
-  // Regular Game Overlay Intercept (Turn Finish Confirm Dialog)
+  // Turn State Checks for rendering gameplay overlays
   // ──────────────────────────────────────────────
-  const showTurnEndOverlay = isHotseatMode && (isComplete || gameOver);
+  const showTurnEndOverlay = isHotseatMode && (gameOver || (isComplete && isLastStage));
+  const showAdvanceStageOverlay = isHotseatMode && isComplete && !isLastStage;
 
   return (
     <div
@@ -1189,7 +1212,7 @@ export default function AnimalSortingGame() {
             </>
           ) : (
             <div className="asg-display" style={{ background: "rgba(255,255,255,0.75)", color: "#9E5900", fontWeight: 800, fontSize: 13, padding: "5px 12px", borderRadius: 14, boxShadow: `0 2px 4px ${activeTheme.shadow}` }}>
-              👦 Explorer: {hotseatPlayers[currentHotseatPlayerIndex]?.name} ({currentHotseatPlayerIndex + 1}/{playerCount})
+              👦 explorer: {hotseatPlayers[currentHotseatPlayerIndex]?.name} ({currentHotseatPlayerIndex + 1}/{playerCount}) — Level: {stage.name}
             </div>
           )}
         </div>
@@ -1219,10 +1242,9 @@ export default function AnimalSortingGame() {
           ))}
         </div>
 
-        {/* Right Actions (Group Play + Leaderboard + Sound + Settings) */}
+        {/* Right Actions */}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           
-          {/* Local Group Play Toggle Button */}
           <button
             onClick={() => {
               if (isHotseatMode) {
@@ -1438,7 +1460,7 @@ export default function AnimalSortingGame() {
         </div>
       )}
 
-      {/* Keyboard navigation helper */}
+      {/* Keyboard navigation HUD */}
       {keyboardFocusIndex >= 0 && (
         <div style={{ display: "flex", justifyContent: "center", marginTop: 8, position: "relative", zIndex: 2 }}>
           <div className="asg-display" style={{ background: "rgba(255,255,255,0.85)", padding: "4px 14px", borderRadius: 12, fontSize: 12, color: "#333", fontWeight: 700, boxShadow: "0 2px 6px rgba(0,0,0,0.1)" }}>
@@ -1557,7 +1579,7 @@ export default function AnimalSortingGame() {
       ))}
 
       {/* ────────────────────────────────────────────── */}
-      {/* STANDARD SINGLE PLAYER OVERLAYS (Hidden in Hotseat) */}
+      {/* STANDARD SINGLE PLAYER OVERLAYS                */}
       {/* ────────────────────────────────────────────── */}
 
       {/* 1. Time's Up single player */}
@@ -1672,37 +1694,95 @@ export default function AnimalSortingGame() {
       )}
 
       {/* ────────────────────────────────────────────── */}
-      {/* TURN-ENDED HOTSEAT OVERLAY (Turn Complete)     */}
+      {/* HOTSEAT OVERLAY — LEVEL CLEARED (ADVANCE)      */}
       {/* ────────────────────────────────────────────── */}
-      {showTurnEndOverlay && (
-        <div style={{ position: "fixed", inset: 0, background: isComplete ? "rgba(43,91,62,0.6)" : "rgba(120,30,30,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
-          <div className="asg-pop" style={{ background: "white", borderRadius: 28, padding: "32px 26px", textAlign: "center", maxWidth: 380, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
-            <div style={{ fontSize: 54 }}>{isComplete ? "🎉" : "⏰"}</div>
-            <h2 className="asg-display" style={{ fontSize: 26, color: isComplete ? "#2B5B3E" : "#A63D2F", margin: "8px 0" }}>
-              {isComplete ? "Stage Sorted!" : "Time's Up!"}
+      {showAdvanceStageOverlay && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(43,91,62,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
+          <div className="asg-pop animate-pop" style={{ background: "white", borderRadius: 28, padding: "32px 26px", textAlign: "center", maxWidth: 380, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
+            <div style={{ fontSize: 54 }}>🎉</div>
+            <h2 className="asg-display" style={{ fontSize: 26, color: "#2B5B3E", margin: "8px 0" }}>
+              {stage.name} Cleared!
             </h2>
-            <p style={{ color: "#4a4a4a", fontWeight: 700, margin: "0 0 4px 0" }}>
-              {hotseatPlayers[currentHotseatPlayerIndex]?.name || "Explorer"} sorted {placedCount} of {total} animals!
+            <p style={{ color: "#4a4a4a", fontWeight: 700, margin: "0 0 12px 0" }}>
+              Great job, {hotseatPlayers[currentHotseatPlayerIndex]?.name}! You cleared the level!
             </p>
-            <p style={{ color: "#B5792A", fontWeight: 700, marginBottom: 8, fontSize: 16 }}>
-              Score: {score} points {mistakes === 0 && isComplete ? "— Perfect! ⭐" : ""}
-            </p>
-            <p style={{ color: "#999", fontWeight: 600, marginBottom: 20, fontSize: 13 }}>
-              Mistakes made: {mistakes} | Remaining time: {formatTime(remaining)}
-            </p>
-            
+            <div style={{ background: "#F3F4F6", borderRadius: 14, padding: 12, marginBottom: 20, textAlign: "left", fontSize: 13, fontWeight: 700, color: "#555" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                <span>Cumulative Score:</span>
+                <span style={{ color: "#B5792A" }}>{score} pts</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Mistakes so far:</span>
+                <span>{mistakes}</span>
+              </div>
+            </div>
             <button
-              onClick={handlePlayerTurnFinished}
+              onClick={() => {
+                // Save time used so far
+                setHotseatCumulativeTime((prev) => prev + (learnMode ? 0 : stageTimeLimit - remaining));
+                
+                // Load next stage
+                const nextStageIdx = stageIndex + 1;
+                const nextStage = STAGES[nextStageIdx];
+                setStageIndex(nextStageIdx);
+                
+                // Keep cumulative score & mistakes, but load fresh stage board
+                setOrder(shuffle(buildStageAnimals(nextStage)));
+                setPlaced({});
+                setSelectedId(null);
+                setRemaining(customTimeLimits[nextStage.id] ?? nextStage.timeLimit);
+                setTimeUp(false);
+                setFinishedTime(null);
+                setJustBeatBest(false);
+                setStreak(0);
+                setStreakToast(null);
+                setHintsLeft(nextStage.maxHints);
+                setHintedBin(null);
+                setKeyboardFocusIndex(-1);
+
+                setHint(`🌟 ${hotseatPlayers[currentHotseatPlayerIndex]?.name} is now playing ${nextStage.name} Level!`);
+              }}
               className="asg-display asg-focusable"
               style={{ width: "100%", background: "#4ECDC4", border: "none", color: "#0B4F49", padding: "12px 0", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: "pointer", boxShadow: "0 4px 0 #2E9A91" }}
             >
-              {currentHotseatPlayerIndex === playerCount - 1 ? "See Standings 🏆" : "Review & Pass ➡️"}
+              Advance to {STAGES[stageIndex + 1].name} Level! ➡️
             </button>
           </div>
         </div>
       )}
 
-      {/* Shuffle button (Practice only, hidden in Hotseat) */}
+      {/* ────────────────────────────────────────────── */}
+      {/* HOTSEAT OVERLAY — TURN FINISHED (Victory/Fail) */}
+      {/* ────────────────────────────────────────────── */}
+      {showTurnEndOverlay && (
+        <div style={{ position: "fixed", inset: 0, background: isComplete ? "rgba(43,91,62,0.6)" : "rgba(120,30,30,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
+          <div className="asg-pop animate-pop" style={{ background: "white", borderRadius: 28, padding: "32px 26px", textAlign: "center", maxWidth: 380, boxShadow: "0 10px 0 rgba(0,0,0,0.15)" }}>
+            <div style={{ fontSize: 54 }}>{isComplete ? "👑" : "⏰"}</div>
+            <h2 className="asg-display" style={{ fontSize: 26, color: isComplete ? "#2B5B3E" : "#A63D2F", margin: "8px 0" }}>
+              {isComplete ? "Habitat Hero Run!" : "Turn Ended!"}
+            </h2>
+            <p style={{ color: "#4a4a4a", fontWeight: 700, margin: "0 0 4px 0" }}>
+              explorer <strong>{hotseatPlayers[currentHotseatPlayerIndex]?.name}</strong>'s run finished:
+            </p>
+            <p style={{ color: "#B5792A", fontWeight: 700, marginBottom: 8, fontSize: 16 }}>
+              Score: {score} points ({isComplete ? "Completed All Stages! 🏆" : `Reached ${stage.name}`})
+            </p>
+            <p style={{ color: "#999", fontWeight: 600, marginBottom: 20, fontSize: 13 }}>
+              Total Mistakes: {mistakes} | Time: {formatTime(hotseatCumulativeTime + (learnMode ? 0 : stageTimeLimit - remaining))}
+            </p>
+            
+            <button
+              onClick={handlePlayerTurnFinished}
+              className="asg-display asg-focusable"
+              style={{ width: "100%", background: "#FF9F45", border: "none", color: "white", padding: "12px 0", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: "pointer", boxShadow: "0 4px 0 #CD6E1B" }}
+            >
+              {currentHotseatPlayerIndex === playerCount - 1 ? "See Standings 🏆" : "Pass Device ➡️"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Shuffle button (practice only) */}
       {!isComplete && !timeUp && !isHotseatMode && (
         <div style={{ display: "flex", justifyContent: "center", marginTop: 8, position: "relative", zIndex: 2 }}>
           <button
