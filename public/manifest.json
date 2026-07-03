@@ -1,0 +1,17 @@
+{
+  "short_name": "AnimalSort",
+  "name": "Animal Sorting Game",
+  "description": "A fun and educational animal sorting game for kids!",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#8FD9EE",
+  "background_color": "#8FD9EE"
+}
